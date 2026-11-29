@@ -163,3 +163,14 @@ As decisões técnicas da Mensura estão documentadas em `docs/adr/`:
 - Nenhuma chave de API ou senha é armazenada no código-fonte ou no histórico do Git.
 - Em produção, todos os segredos são injetados via variáveis de ambiente do Render e o tráfego ocorre exclusivamente em HTTPS.
 - Dados comerciais (itens, preços, fornecedores e estoque) ficam no `localStorage` do próprio usuário na POC, garantindo controle total de backup e exclusão.
+
+## Testes
+
+```bash
+pip install -r backend/requirements.txt pytest
+python -m pytest tests -q
+```
+
+`tests/test_main.py` cobre o healthcheck, a validação de parâmetros e o cálculo de custo real
+(`backend/custo_real.py`). Com o Node instalado, ele também roda as regras de cálculo do
+`frontend/index.html` e exige o mesmo resultado do Python.
