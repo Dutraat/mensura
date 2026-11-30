@@ -119,8 +119,15 @@ test.describe('Lazy loading e re-render', () => {
       window.__hdraws = 0;
       new MutationObserver(() => window.__hdraws++).observe(document.getElementById('hview'), { childList: true });
     });
-    await page.locator('#hq').pressSequentially('soja', { delay: 30 });
-    await page.waitForTimeout(400);
+    // Digita "soja" disparando os 4 eventos de input no mesmo instante: o resultado não depende
+    // da velocidade da máquina (com teclas reais, um runner lento passava dos 180 ms do debounce).
+    await page.evaluate(() => {
+      const el = document.getElementById('hq');
+      for (const v of ['s', 'so', 'soj', 'soja']) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+    await expect.poll(() => page.evaluate(() => window.__hdraws)).toBe(1);
+    await page.waitForTimeout(400); // nenhum redesenho atrasado depois do primeiro
     expect(await page.evaluate(() => window.__hdraws)).toBe(1);
+    await expect(page.locator('#hview')).toContainText(/soja/i);
   });
 });
