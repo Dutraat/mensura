@@ -21,10 +21,12 @@ concurrency:
   # cada commit precisa do próprio resultado para o Render decidir o deploy.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Runner fixo em ubuntu-24.04: o ubuntu-latest (26.04) não tem build do Python 3.11.11,
+# que é a versão da produção. Não troque por ubuntu-latest sem conferir o manifesto do setup-python.
 jobs:
   versao:
     name: Versão do Python da produção
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
       python: ${{ steps.ler.outputs.python }}
@@ -45,7 +47,7 @@ jobs:
   testes:
     name: Testes (pytest)
     needs: versao
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +83,7 @@ jobs:
   boot:
     name: Sobe como em produção (healthcheck)
     needs: versao
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -115,7 +117,7 @@ jobs:
   seguranca:
     name: Vulnerabilidades nas dependências
     needs: versao
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
