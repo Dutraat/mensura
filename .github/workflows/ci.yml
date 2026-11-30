@@ -1,0 +1,130 @@
+# CI do Mensura.
+# O deploy (CD) é feito pelo Render com `autoDeployTrigger: checksPass` (render.yaml):
+# um commit na master só vai para produção se TODOS os jobs abaixo passarem.
+name: CI
+
+on:
+  pull_request:
+    branches: [master]        # todo PR para a master, a cada novo commit
+  push:
+    branches: [master]        # merge ou push direto: é este resultado que libera o deploy no Render
+  schedule:
+    - cron: "0 9 * * 1"       # segunda, 06:00 (Brasília): pega CVE nova em dependência sem precisar de commit
+  workflow_dispatch:          # rodar manualmente pela aba Actions
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # Em PR, um commit novo cancela a execução anterior. Na master nunca cancela:
+  # cada commit precisa do próprio resultado para o Render decidir o deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Runner fixo em ubuntu-24.04: o ubuntu-latest (26.04) não tem build do Python 3.11.11,
+# que é a versão da produção. Não troque por ubuntu-latest sem conferir o manifesto do setup-python.
+jobs:
+  versao:
+    name: Versão do Python da produção
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      python: ${{ steps.ler.outputs.python }}
+      health: ${{ steps.ler.outputs.health }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ler
+        name: Ler PYTHON_VERSION e healthCheckPath do render.yaml
+        run: |
+          py=$(grep -A1 'key: PYTHON_VERSION' render.yaml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          health=$(grep -oE 'healthCheckPath:\s*\S+' render.yaml | awk '{print $2}')
+          [ -n "$py" ] || { echo "::error file=render.yaml::PYTHON_VERSION não encontrado"; exit 1; }
+          [ -n "$health" ] || { echo "::error file=render.yaml::healthCheckPath não encontrado"; exit 1; }
+          echo "Produção usa Python $py; healthcheck em $health"
+          echo "python=$py" >> "$GITHUB_OUTPUT"
+          echo "health=$health" >> "$GITHUB_OUTPUT"
+
+  testes:
+    name: Testes (pytest)
+    needs: versao
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ needs.versao.outputs.python }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            requirements-dev.txt
+      # Node explícito: os testes de paridade e de sintaxe do frontend precisam dele.
+      # Com CI=true, faltar Node faz esses testes FALHAREM em vez de serem pulados.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar dependências (produção + teste)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip check
+      - name: Compilar o backend
+        run: python -m compileall -q backend
+      - name: Rodar pytest
+        run: python -m pytest tests -q -rs --junitxml=relatorio-pytest.xml
+      - name: Guardar relatório
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-pytest
+          path: relatorio-pytest.xml
+          retention-days: 14
+
+  boot:
+    name: Sobe como em produção (healthcheck)
+    needs: versao
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ needs.versao.outputs.python }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      # Mesmo buildCommand do Render: só as dependências de produção.
+      # Pega o caso "passa no CI porque o pytest trouxe um pacote que a produção não tem".
+      - name: Instalar como o Render
+        run: pip install -r backend/requirements.txt
+      - name: Subir com o startCommand e consultar o healthcheck
+        env:
+          HEALTH: ${{ needs.versao.outputs.health }}
+        run: |
+          uvicorn backend.main:app --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:8000${HEALTH}" -o resp.json; then
+              cat resp.json; echo
+              grep -q '"online"' resp.json || { echo "::error::healthcheck respondeu sem status online"; exit 1; }
+              curl -fsS -o /dev/null "http://127.0.0.1:8000/" || { echo "::error::frontend não foi servido em /"; exit 1; }
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::a API não respondeu em ${HEALTH} em 30 s"
+          cat uvicorn.log
+          exit 1
+
+  seguranca:
+    name: Vulnerabilidades nas dependências
+    needs: versao
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ needs.versao.outputs.python }}
+      - name: pip-audit nas dependências de produção
+        run: |
+          pip install pip-audit==2.9.0
+          pip-audit -r backend/requirements.txt --desc
