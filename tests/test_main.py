@@ -15,6 +15,7 @@ import copy
 import importlib
 import json
 import math
+import os
 import random
 import re
 import shutil
@@ -404,6 +405,33 @@ NODE = shutil.which("node")
 INDEX = ROOT / "frontend" / "index.html"
 
 
+def _exigir_node():
+    """Sem Node: no CI o teste FALHA (para nunca passar verde sem conferir); local, só pula.
+
+    O GitHub Actions define CI=true. Para exigir Node também localmente: MENSURA_EXIGIR_NODE=1.
+    """
+    if NODE:
+        return NODE
+    msg = "Node.js não encontrado no PATH: a paridade com o frontend não foi verificada."
+    if os.getenv("CI") or os.getenv("MENSURA_EXIGIR_NODE"):
+        pytest.fail(msg)
+    pytest.skip(msg)
+
+
+def test_javascript_do_frontend_sem_erro_de_sintaxe(tmp_path):
+    """O index.html é publicado direto pelo Netlify: um erro de sintaxe derruba o app inteiro."""
+    node = _exigir_node()
+    html = INDEX.read_text(encoding="utf-8")
+    blocos = [m.group(2) for m in re.finditer(r"<script(?![^>]*src=)([^>]*)>(.*?)</script>", html, re.S | re.I)
+              if "json" not in m.group(1).lower()]
+    assert blocos, "nenhum <script> inline encontrado"
+    for i, js in enumerate(blocos):
+        arq = tmp_path / f"bloco{i}.js"
+        arq.write_text(js, encoding="utf-8")
+        proc = subprocess.run([node, "--check", str(arq)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        assert proc.returncode == 0, f"<script> #{i}: {proc.stderr}"
+
+
 def _regras_js() -> str:
     """Recorta do index.html apenas as funções puras de cálculo."""
     src = INDEX.read_text(encoding="utf-8")
@@ -470,8 +498,8 @@ def _iguais(a, b, caminho="$"):
         assert a == b, f"{caminho}: python={a!r} js={b!r}"
 
 
-@pytest.mark.skipif(NODE is None, reason="Node.js não instalado")
 def test_paridade_com_as_regras_do_frontend(tmp_path):
+    node = _exigir_node()
     casos = [{"cotacoes": g, "peso": [100, 70, 50, 0][i % 4], "taxa": [1.5, None, 0, 3.2][i % 4]}
              for i, g in enumerate(CASOS)]
     casos.append({"cotacoes": [cotacao([linha(q=1, p=1.005)], id="arred", days=0)], "peso": 60, "taxa": 1.5})
@@ -481,7 +509,7 @@ def test_paridade_com_as_regras_do_frontend(tmp_path):
     script = tmp_path / "regras.js"
     script.write_text(JS_RUNNER.replace("%REGRAS%", _regras_js()), encoding="utf-8")
 
-    proc = subprocess.run([NODE, str(script), str(entrada)], capture_output=True, text=True,
+    proc = subprocess.run([node, str(script), str(entrada)], capture_output=True, text=True,
                           encoding="utf-8", timeout=60)
     assert proc.returncode == 0, proc.stderr
     js = json.loads(proc.stdout)

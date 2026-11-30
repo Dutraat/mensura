@@ -31,7 +31,7 @@ Pequenos negócios e profissionais autônomos perdem tempo e margem financeira a
 | **Busca e Parsing** | `httpx`, BeautifulSoup4, Serper API | Busca regional (`/shopping`) e extração de metadados `schema.org/Product` (JSON-LD). |
 | **Persistência (Negócio)** | `localStorage` (Navegador) | Armazena itens, fornecedores, histórico e estoque localmente (com backup `.json` e exportação `.csv`), zerando custo de banco na POC e simplificando a LGPD. |
 | **Cache (Servidor)** | SQLite (`/tmp/.mensura_cache.db`) | Cache de 24 horas das buscas externas para reduzir latência e consumo de créditos da Serper API. |
-| **Hospedagem / Deploy** | Render (Blueprint `render.yaml`) | Deploy contínuo automático a cada push na branch `master`, com HTTPS nativo. |
+| **Hospedagem / Deploy** | Render (Blueprint `render.yaml`) | Deploy contínuo na branch `master`, liberado só depois que o CI passa (`autoDeployTrigger: checksPass`), com HTTPS nativo. |
 | **E-mail (Opcional)** | Resend (`send-email.js`) | Envio opcional de relatórios por e-mail. |
 
 ---
@@ -51,9 +51,10 @@ mensura/
 │   └── adr/                       # Registros de Decisão de Arquitetura (ADR-001 a ADR-005)
 ├── tests/
 │   └── test_main.py               # Suíte de testes automatizados (pytest)
+├── requirements-dev.txt           # Dependências de teste (produção + pytest)
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                 # Pipeline de CI (pytest em todo Pull Request)
+│       └── ci.yml                 # Pipeline de CI (PR e push na master)
 ├── render.yaml                    # Configuração de deploy automático no Render
 ├── .gitignore                     # Garante que .env e arquivos temporários não sejam versionados
 └── README.md                      # Este guia
@@ -64,7 +65,7 @@ mensura/
 ## 4. Como Rodar o Projeto do Zero
 
 ### Pré-requisitos
-- **Python 3.11+** instalado
+- **Python 3.11** instalado (produção usa 3.11.11, definido em `render.yaml`)
 - **Git** instalado
 - *(Opcional)* Uma chave gratuita da [Serper API](https://serper.dev/) para testar a busca online em tempo real (sem a chave, toda a aplicação funciona normalmente em modo manual/local).
 
@@ -134,12 +135,33 @@ Com a aplicação rodando (localmente ou no Render), é possível inspecionar a 
 Para rodar a suíte de testes localmente:
 
 ```bash
-pip install pytest httpx
-pytest -v
+pip install -r requirements-dev.txt
+python -m pytest tests -q
 ```
 
-- **Integração Contínua (GitHub Actions):** Todo Pull Request aberto para a branch `master` executa automaticamente o workflow `.github/workflows/ci.yml`, rodando a suíte `pytest` antes de liberar o merge.
-- **Deploy Contínuo (Render):** Qualquer merge aprovado na branch `master` aciona o rebuild e publicação automática em `https://mensura-api-u9s5.onrender.com`.
+`requirements-dev.txt` inclui as dependências de produção (`backend/requirements.txt`) mais o `pytest`. O Render instala só as de produção.
+
+`tests/test_main.py` cobre o healthcheck, a validação de parâmetros e o cálculo de custo real (`backend/custo_real.py`). Com o [Node.js](https://nodejs.org) instalado, também confere a sintaxe do JavaScript do `frontend/index.html` e exige que as regras de cálculo do frontend deem o mesmo resultado que as do Python. Sem Node, esses dois testes são pulados na sua máquina, mas **falham no CI**, para nunca passarem verdes sem verificar nada.
+
+### Integração Contínua (GitHub Actions — `.github/workflows/ci.yml`)
+
+**Quando roda:**
+- em todo Pull Request para a `master`, a cada novo commit;
+- em todo push na `master`, seja merge ou push direto (é esse resultado que libera o deploy);
+- toda segunda-feira, para verificar vulnerabilidades novas nas dependências;
+- manualmente, pela aba *Actions*.
+
+**O que verifica:**
+
+| Job | O que garante |
+| :--- | :--- |
+| Versão do Python da produção | Lê `PYTHON_VERSION` e `healthCheckPath` do `render.yaml`, para que o CI use sempre a mesma versão da produção. |
+| Testes (pytest) | Instala as dependências, roda `pip check` e executa a suíte inteira com Node instalado. |
+| Sobe como em produção | Instala **só** `backend/requirements.txt`, sobe com o mesmo comando do Render e consulta `/api/status` e `/`. |
+| Vulnerabilidades | `pip-audit` nas dependências de produção. |
+
+### Deploy Contínuo (Render)
+O `render.yaml` publica a branch `master` com `autoDeployTrigger: checksPass`. Um commit só entra em produção se **todos** os jobs do CI passarem nele. Se algum falhar, o Render mantém a versão anterior no ar.
 
 ---
 
@@ -163,14 +185,3 @@ As decisões técnicas da Mensura estão documentadas em `docs/adr/`:
 - Nenhuma chave de API ou senha é armazenada no código-fonte ou no histórico do Git.
 - Em produção, todos os segredos são injetados via variáveis de ambiente do Render e o tráfego ocorre exclusivamente em HTTPS.
 - Dados comerciais (itens, preços, fornecedores e estoque) ficam no `localStorage` do próprio usuário na POC, garantindo controle total de backup e exclusão.
-
-## Testes
-
-```bash
-pip install -r backend/requirements.txt pytest
-python -m pytest tests -q
-```
-
-`tests/test_main.py` cobre o healthcheck, a validação de parâmetros e o cálculo de custo real
-(`backend/custo_real.py`). Com o Node instalado, ele também roda as regras de cálculo do
-`frontend/index.html` e exige o mesmo resultado do Python.

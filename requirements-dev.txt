@@ -1,0 +1,4 @@
+# Dependências de desenvolvimento e CI. NÃO vão para produção:
+# o Render instala só backend/requirements.txt (veja buildCommand no render.yaml).
+-r backend/requirements.txt
+pytest==9.2.0

@@ -3,10 +3,14 @@ services:
     name: mensura-api
     runtime: python
     plan: free
+    branch: master
+    # Só publica quando o CI (GitHub Actions) do commit passar. Ver .github/workflows/ci.yml
+    autoDeployTrigger: checksPass
     buildCommand: pip install -r backend/requirements.txt
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/status
     envVars:
+      # Fonte única da versão do Python: o CI lê este valor (não duplique em outro arquivo).
       - key: PYTHON_VERSION
         value: "3.11.11"
       - key: MENSURA_CACHE_TTL
