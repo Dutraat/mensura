@@ -1,0 +1,18 @@
+# ADR-002: Front-end SPA em HTML5/CSS3/JS Vanilla servido pelo FastAPI
+
+- **Status:** Aceito
+- **Data:** 2026-11
+- **Autores:** Gabriel Dutra Chaves, Sávio Giovani Lins da Silva
+
+## Contexto
+A dupla precisa iterar rapidamente na interface de cotação, comparação de fornecedores, gráficos históricos e controle de estoque, mantendo o projeto simples de clonar, rodar localmente e publicar sem pipelines complexos de compilação front-end.
+
+## Decisão
+Construir o front-end como uma **SPA em arquivo único** (`frontend/index.html`) utilizando HTML5, CSS3, JavaScript vanilla, `manifest.json` (PWA) e gráficos SVG interativos, servido diretamente pelo backend FastAPI na rota `/`.
+
+## Alternativas Consideradas
+- **React / Next.js ou Vue:** exigiria ambiente Node.js dedicado, etapa de build (`npm run build`), gerenciamento de dependências de front-end e maior tempo de configuração para o escopo da POC.
+
+## Consequências
+- **Positivas:** zero etapa de build, carregamento rápido, facilidade de depuração no navegador e deploy único dentro do próprio Uvicorn.
+- **Negativas / Trade-offs:** conforme a interface crescer após o piloto, o arquivo único tende a ficar mais difícil de manter, podendo exigir modularização em arquivos JS separados ou migração futura para um framework.
