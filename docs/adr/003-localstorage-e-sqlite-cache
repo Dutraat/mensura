@@ -1,0 +1,18 @@
+# ADR-003: Persistência local em `localStorage` e cache de buscas em SQLite (`/tmp`)
+
+- **Status:** Aceito
+- **Data:** 2026-11
+- **Autores:** Gabriel Dutra Chaves, Sávio Giovani Lins da Silva
+
+## Contexto
+A Mensura precisa persistir itens, fornecedores, histórico de compras, estoque e lembretes dos compradores, além de reduzir chamadas repetidas à API externa de busca. Na fase de POC, o orçamento de infraestrutura é zero e o sistema ainda não possui fluxo de autenticação de usuários.
+
+## Decisão
+Armazenar os dados de negócio do comprador exclusivamente no **`localStorage` do navegador** (com funções de backup/restore em `.json` e exportação `.csv`) e utilizar um banco **SQLite** efêmero (`/tmp/.mensura_cache.db` no Render) no backend apenas para o **cache de 24 horas** das buscas online.
+
+## Alternativas Consideradas
+- **PostgreSQL gerenciado (Supabase / Render Postgres) desde a POC:** resolveria sincronização entre dispositivos, mas exigiria implementar autenticação, controle de acesso, políticas de privacidade/LGPD no servidor e gestão de limites/custos antes mesmo de validar o pagamento no piloto.
+
+## Consequências
+- **Positivas:** custo zero de banco de dados na POC, latência instantânea nas operações de CRUD e conformidade simplificada com a LGPD (dados comerciais do cliente não trafegam nem ficam retidos no servidor).
+- **Negativas / Trade-offs:** os dados não sincronizam automaticamente entre celular e computador, e limpar o cache do navegador apaga os registros locais caso o usuário não tenha exportado o backup `.json`. A migração para banco persistente em nuvem está planejada para o Sprint 3.

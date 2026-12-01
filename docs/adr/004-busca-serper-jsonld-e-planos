@@ -1,0 +1,21 @@
+# ADR-004: Integração via Serper API + JSON-LD e estratégia de busca em dois planos
+
+- **Status:** Aceito
+- **Data:** 2026-11
+- **Autores:** Gabriel Dutra Chaves, Sávio Giovani Lins da Silva
+
+## Contexto
+No Checkpoint 1, o scraping genérico de sites de fornecedores foi descartado por ser tecnicamente instável e caro de manter. Ainda assim, oferecer busca online de referência agrega valor imediato na comparação de insumos, mas o consumo de APIs pagas por requisição pode corroer a margem do plano de entrada (R$ 39,90/mês). Além disso, as APIs oficiais de marketplaces (Mercado Livre, Amazon e Shopee) dependem de aprovação de cadastro de desenvolvedor.
+
+## Decisão
+Adotar a **Serper API (`/shopping`)** com filtro por macrorregião brasileira, combinada com extração estruturada **JSON-LD (`schema.org/Product`)** via `BeautifulSoup4` e cache SQLite de 24h (`X-Mensura-Cache: HIT/MISS`). Na evolução comercial, estruturar a busca em duas camadas:
+1. **Plano Base (entrada):** integração futura às APIs oficiais de desenvolvedor (**Mercado Livre, Amazon e Shopee**), mantendo o custo variável de busca próximo de R$ 0.
+2. **Plano Pro (upgrade):** libera a busca expandida via **Serper API** (ambientes **Brasil + EUA**) com cota de créditos já embutida na mensalidade.
+
+## Alternativas Consideradas
+- **Web scraping genérico com Playwright/Selenium:** descartado pela fragilidade contra bloqueios/mudanças de layout e alto consumo de memória no servidor.
+- **Apenas cadastro manual sem nenhuma busca online:** reduz o impacto da demo e mantém parte da dor de pesquisa manual relatada em campo.
+
+## Consequências
+- **Positivas:** resultados estruturados com baixa manutenção, proteção da margem do plano base e transformação de um custo variável (créditos Serper) em alavanca de receita (Plano Pro).
+- **Negativas / Trade-offs:** dependência temporária da cota de créditos da Serper na POC e do prazo de liberação das credenciais oficiais de desenvolvedor pelos marketplaces. Como Plano B, se a API falhar ou atingir o limite, o usuário continua registrando manualmente cotações recebidas no WhatsApp/telefone.

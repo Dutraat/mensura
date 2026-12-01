@@ -1,0 +1,18 @@
+# ADR-005: Inteligência determinística/estatística sem chamada a LLM na POC
+
+- **Status:** Aceito
+- **Data:** 2026-11
+- **Autores:** Gabriel Dutra Chaves, Sávio Giovani Lins da Silva
+
+## Contexto
+O núcleo da Mensura envolve cálculos financeiros sensíveis para pequenos negócios: normalização de preços (BR/US), cálculo de custo real unitário com rateio de frete e impostos, média ponderada histórica, cálculo de *saving* e sugestão de "Melhor época para comprar". A planilha de *unit economics* do Checkpoint 2 prevê custo variável base de R$ 5,67/cliente/mês (margem de contribuição de 85,8%).
+
+## Decisão
+**Não integrar chamadas a LLM em produção na POC.** Toda a camada de inteligência é implementada com algoritmos determinísticos e estatísticos (incluindo regressão linear para tendência de preços). O uso de LLM fica restrito ao roadmap pós-piloto apenas onde passa no **teste da remoção**: leitura automática (parser) de cotações não estruturadas coladas do WhatsApp ou PDF.
+
+## Alternativas Consideradas
+- **Usar API de LLM (Gemini/OpenAI) para analisar cotações e sugerir compras:** reprovou no teste da remoção, pois adiciona custo variável por requisição, aumenta latência, cria dependência de provedor externo e introduz risco de alucinação aritmética em valores financeiros.
+
+## Consequências
+- **Positivas:** custo de inferência de **R$ 0,00 por requisição** (protegendo a margem de 85,8% do CP2), 100% de precisão numérica, resposta em milissegundos e alta resiliência operacional.
+- **Negativas / Trade-offs:** na POC, o usuário não consegue colar mensagens soltas de texto do WhatsApp para preenchimento automático — precisa inserir os valores nos campos estruturados ou usar a busca integrada.
